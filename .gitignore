@@ -1,3 +1,8 @@
 node_modules/
-npm-debug.log*
 *.log
+cinejoy-data/
+*_pool.json
+*_learned.json
+src_pools.json
+hm_proxy_pool.json
+pxhttp.json
