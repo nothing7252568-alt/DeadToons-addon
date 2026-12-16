@@ -36,7 +36,7 @@ if (!process.env.VYSTALE) process.env.VYSTALE = '1800000';
 if (!process.env.VYREFILLMS) process.env.VYREFILLMS = '5000';
 if (!process.env.VYPAR) process.env.VYPAR = '32';
 // CINEJOY-BEGIN: independent source, extraction proxies only; CDN media stays direct.
-const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
+let CINEJOY = null; try { CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
   root: __dirname,
   getMetadataJSON: (endpoint, signal) => {
     const once = () => tmdbGet(endpoint, 3600).then(body => JSON.parse(body));
@@ -53,9 +53,9 @@ const CINEJOY = require('./tools/vidy-runtime/cinejoy.cjs').create({
     try { for (const px of (Array.isArray(PX_LOCAL) ? PX_LOCAL : [])) { if (out.length >= 600) break; push(px); } } catch (e3) { }
     return out.slice(0, 600);
   }
-});
+}); } catch (e) { CINEJOY = null; console.error('[cinejoy] module missing: ' + (e && e.message)); }
 function cjPFor(type, id, season, episode, req, cfg) {
-  if (cfg && cfg.cj === 0) return null;
+  if (!CINEJOY || (cfg && cfg.cj === 0)) return null;
   return CINEJOY.streams({ type, id, season, episode, origin: originOf(req), config: cfg }).catch(() => []);
 }
 // CINEJOY-END
