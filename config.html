@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dead Toons India — Configuration</title>
+<style>
+:root{
+  --bg:#0e0e12;--bg2:#08080b;--surface:#16161c;--surface2:#1e1e26;
+  --line:#2b2b36;--tx:#f5f5f8;--mut:#9494a6;--mut2:#68687a;
+  --red:#e11d48;--ac:#913fe2;--ok:#10b981;--gold:#fbbf24;
+  --gra:linear-gradient(135deg,#e11d48 0%,#913fe2 100%);
+  --r:14px;--rs:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg2);color:var(--tx);font:14px/1.55 "Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;background:radial-gradient(900px 400px at 85% -8%,rgba(225,29,72,.13),transparent 60%),radial-gradient(800px 400px at -5% 18%,rgba(145,63,226,.11),transparent 58%),linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%)}
+.wrap{max-width:760px;margin:0 auto;padding:28px 20px 60px}
+.hdr{display:flex;align-items:center;gap:14px;margin-bottom:24px}
+.logo{width:44px;height:44px;border-radius:12px;background:var(--gra);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;color:#fff}
+.hdr h1{margin:0;font-size:22px;font-weight:850;letter-spacing:-.3px}
+.hdr p{margin:2px 0 0;color:var(--mut);font-size:13px}
+.card{background:rgba(22,22,28,.88);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:16px}
+.card h2{margin:0 0 12px;font-size:16px;font-weight:750}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.toggle{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04);cursor:pointer;user-select:none}
+.toggle.on{border-color:rgba(225,29,72,.5);background:rgba(225,29,72,.15)}
+.toggle .dot{width:10px;height:10px;border-radius:50%;background:var(--mut2)}
+.toggle.on .dot{background:var(--ok)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{padding:7px 11px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04);cursor:pointer;font-size:12.5px;font-weight:600;color:var(--tx)}
+.chip.on{border-color:rgba(145,63,226,.6);background:rgba(145,63,226,.18);color:#fff}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.btn{padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--tx);cursor:pointer;font-weight:700;font-size:13px}
+.btn.primary{background:var(--gra);border:none;color:#fff}
+.btn:hover{filter:brightness(1.08)}
+.urlbox{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--mut);font-size:12px;word-break:break-all;margin-top:12px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:rgba(22,22,28,.95);border:1px solid var(--line);padding:10px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.small{color:var(--mut);font-size:12px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div class="logo">DT</div>
+    <div>
+      <h1>Dead Toons India</h1>
+      <p>Configure your streams, then install the addon in Stremio.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Source</h2>
+    <div class="row">
+      <div class="toggle on" id="srcToggle"><span class="dot"></span> Deadtoons (enabled)</div>
+    </div>
+    <div class="small">Only Dead Toons India streams are included.</div>
+  </div>
+
+  <div class="card">
+    <h2>Quality (resolution)</h2>
+    <div class="chips" id="qChips"></div>
+    <div class="small">Leave empty for all resolutions.</div>
+  </div>
+
+  <div class="card">
+    <h2>Audio language</h2>
+    <div class="chips" id="lChips"></div>
+    <div class="small">Leave empty for all languages.</div>
+  </div>
+
+  <div class="card">
+    <h2>Install</h2>
+    <div class="actions">
+      <button class="btn primary" id="copyBtn">Copy Manifest URL</button>
+      <button class="btn" id="openBtn">Open Manifest</button>
+    </div>
+    <div class="urlbox" id="urlBox"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+var LANGS=[['hindi','Hindi'],['tamil','Tamil'],['telugu','Telugu'],['english','English'],['multi','Multi'],['original','Original']];
+var QS=[2160,1080,720,480];
+var st={dt:1,dtq:[],dtl:[]};
+
+function b64u(o){return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function b64d(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return decodeURIComponent(escape(atob(s)));}
+function base(){var o=(location&&location.origin)||'';return /^https?:\/\//.test(o)?o:'';}
+
+/* hydrate */
+(function hydrate(){
+  var m=(location.pathname||'').match(/\/cfg\/([A-Za-z0-9_-]+)\//);
+  if(!m)return;
+  try{
+    var o=JSON.parse(b64d(m[1]));
+    if(o.dt===0)st.dt=0;
+    if(Array.isArray(o.dtq))st.dtq=o.dtq.filter(function(x){return QS.indexOf(x)>=0;});
+    if(Array.isArray(o.dtl))st.dtl=o.dtl;
+  }catch(e){}
+})();
+
+function rebuild(){
+  var c={};
+  if(st.dt===0)c.dt=0;
+  else{
+    if(st.dtq.length)c.dtq=st.dtq.slice().sort(function(a,b){return b-a;});
+    if(st.dtl.length)c.dtl=st.dtl.slice();
+  }
+  var hasCfg=Object.keys(c).length>0;
+  var url=base()+(hasCfg?'/cfg/'+b64u(c):'')+'/manifest.json';
+  document.getElementById('urlBox').textContent=url;
+  return url;
+}
+
+function toast(m){var t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(window.__tt);window.__tt=setTimeout(function(){t.classList.remove('on');},1400);}
+
+function renderChips(container,items,selected,onToggle){
+  var el=document.getElementById(container);el.innerHTML='';
+  items.forEach(function(it){
+    var b=document.createElement('button');b.className='chip'+(selected.indexOf(it[0])>=0?' on':'');
+    b.textContent=it[1];
+    b.onclick=function(){onToggle(it[0]);};
+    el.appendChild(b);
+  });
+}
+
+function renderQ(){
+  renderChips('qChips',QS.map(function(q){return [q,q+'p'];}),st.dtq,function(v){
+    var i=st.dtq.indexOf(v);
+    if(i>=0)st.dtq.splice(i,1);else st.dtq.push(v);
+    renderQ();rebuild();
+  });
+}
+function renderL(){
+  renderChips('lChips',LANGS,st.dtl,function(v){
+    var i=st.dtl.indexOf(v);
+    if(i>=0)st.dtl.splice(i,1);else st.dtl.push(v);
+    renderL();rebuild();
+  });
+}
+
+document.getElementById('srcToggle').onclick=function(){st.dt=st.dt?0:1;this.classList.toggle('on',!!st.dt);this.textContent=st.dt?'Deadtoons (enabled)':'Deadtoons (disabled)';rebuild();};
+document.getElementById('copyBtn').onclick=function(){var u=rebuild();if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast('Copied');});};
+document.getElementById('openBtn').onclick=function(){window.open(rebuild(),'_blank');};
+
+renderQ();renderL();rebuild();
+window.__cfg={st:st,rebuild:rebuild};
+</script>
+</body>
+</html>
