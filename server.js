@@ -3639,7 +3639,7 @@ const NXDEADLINE = Math.max(Number(process.env.NXDEADLINE || 0), 22000);   // �
 // ★★ v1.34.140 (প্রোড-মাপা ১২-১১-২০২৬): এজ-গেটওয়ে ~১২সে-তে **৫০৪** দেয় (`error code: 504`) ⇒ ওই
 //   ট্যাপে ইউজার **শূন্য কার্ড** পায় (মাপা: tmdb916224 ও tt0903747:1:1 ৫০৪; ১১.৩–১২.২সে-র উত্তর পাস করে)।
 //   তাই মোট বাজেট ১১.৫সে → **৯.৮সে** (unify+send সহ ~১০.৩সে) — নিরাপদ দূরত্ব। `SDL` env দিয়ে টিউনযোগ্য।
-const SDL_MS = Number(process.env.SDL || 11400)  /* Fits cleanly inside Beamup 12s proxy limit */;
+const SDL_MS = Number(process.env.SDL || 34000)  /* DT links need the 15s unlock gate; first request waits for all cards */;
 const NXEXTRA = Math.max(Number(process.env.NXEXTRA || 0), 10500); // v1.15.25 (ইউজার: "আগে শেষ হলে আগেই রেজাল্ট, না হলে ১২সে পর্যন্ত"): NetHex-এর-জন্য-১২সে-পর্যন্ত-ধরে-রাখো — রেডি-হলে-রেস-আগেই-জেতে, instant-অক্ষত
 const NXCOLDX = Math.max(Number(process.env.NXCOLDX || 0), 8500); // ★ v1.17.52: ১২সে-এ NetHex প্রায়ই ক্যাপের পরে ফিরত ⇒ ফসল থেকে ঝরে যেত // v1.15.25: ১২সে-ইউজার-সীমা (কার্ড-থাকলেও-না-শেষ-হলে-১২সে-পর্যন্ত-ধরো; শেষ-হলে-আগেই)
 const NXHARD = Math.max(Number(process.env.NXHARD || 0), 7000);   // ★ v1.34.140: 12000 → 9000 (SDL-এর ভিতরে; নইলে ৫০৪) // v1.15.25 (ইউজার-নির্দেশ): ফাঁকা-কার্ডে-পূর্ণ-১২সে-বরাদ্দ — স্ট্রিম-উত্তর-সর্বোচ্চ-১২সে (আগে-শেষ=আগে-ফল)
@@ -5786,6 +5786,7 @@ const DT_C = new Map();                                     // key → {ts, card
 //     `var pxl = "…pixeldrain.dev/u/<id>"` (JS-এ বসানো) — তাই HubCloud-পথও শেষে pixeldrain.dev-এ গড়ায়;
 //     সাইটের নিজের Pixeldrain-এন্ট্রি থাকলে সেটাই সোজা পথ হিসেবে আগে।
 const DT_UNLOCK = new Map();          // link_server_id → {url, ts, tries}
+const DT_10BIT_TOKENS = new Set();    // drive tokens known to be 10-bit encodes
 const DT_UNLOCK_JOBS = new Map();     // link_server_id → Promise (single-flight)
 const DT_UNLOCK_FILE = 'dt_unlock.json';
 const DT_UNLOCk_TTL = 6 * 3600e3;
@@ -5839,6 +5840,8 @@ function dtRowsToLinks(rows, SE, EP) {
   const byQ = new Map();
   for (const r of rows) {
     if (r.h < 0) continue;
+    if (/10\s*[-_.]?\s*bit/i.test(String(r.q || ''))) continue;   // skip 10-bit encodes
+    if (DT_10BIT_TOKENS.has(String(r.id || ''))) continue;
     if (!byQ.has(r.q)) byQ.set(r.q, []);
     byQ.get(r.q).push({ name: r.h === 0 ? 'Pixeldrain' : 'HubCloud', link_server_id: r.id });
   }
@@ -5862,6 +5865,8 @@ function dtIdxByTitle(names, type, SE, EP) {   // টাইটেল ⇒ ইন�
       if (!want.length) continue;
       const byQ = new Map();
       for (const r of want) {
+        if (/10\s*[-_.]?\s*bit/i.test(String(r.q || ''))) continue;   // skip 10-bit encodes
+        if (DT_10BIT_TOKENS.has(String(r.id || '').replace(/^dti:\d+:/, ''))) continue;
         if (!byQ.has(r.q)) byQ.set(r.q, []);
         byQ.get(r.q).push({ name: /pixel/i.test(r.h) ? 'Pixeldrain' : 'HubCloud', link_server_id: r.id });
       }
@@ -5878,6 +5883,10 @@ function dtIdxAdopt(j) {
     let add = 0, dup = 0;
     for (const k of Object.keys(L)) {
       const e = L[k]; if (!e || !e.u) continue;
+      if (/10\s*[-_.]?\s*bit/i.test(String(e.q || ''))) {
+        const tm = /\/(?:u|api\/file|drive)\/([A-Za-z0-9_-]+)/.exec(String(e.u));
+        if (tm) DT_10BIT_TOKENS.add(tm[1]);
+      }
       const cur = DT_UNLOCK.get(String(k));
       if (cur && cur.url) { dup++; continue; }                       // লাইভ-আনলক করা URL-ই আগে (তাজা)
       DT_UNLOCK.set(String(k), { url: String(e.u), ts: Number(e.t || j.ts || Date.now()), idx: 1 });
@@ -6006,6 +6015,8 @@ function dtDlCands(links, n) {
   //   **একটাই** সার্ভার নেওয়া হতো (Pixeldrain আগে) ⇒ HubCloud কখনোই কার্ড পেত না। এখন প্রতি
   //   কোয়ালিটিতে **দুটোই** (HubCloud + Pixeldrain) — আলাদা ফাইল-আইডি, তাই দ্বিতীয় মিরর হিসেবেও কাজে লাগে।
   for (const l of (links || [])) {
+    if (/10\s*[-_.]?\s*bit/i.test(String(l.quality || ''))) continue;   // skip 10-bit encodes
+    if ((l.servers || []).some(s => DT_10BIT_TOKENS.has(String(s.link_server_id || '')))) continue;
     const q = mlsQ(l.quality) || 0;
     const svs = (l.servers || []).filter(s => /pixeldrain|hubcloud/i.test(s.name) && s.link_server_id);
     if (!svs.length) continue;
@@ -6135,6 +6146,12 @@ const dtSizeH = (q0, links) => {   // HLS-উচ্চতা থেকে সব
   for (const x of arr) { const d2 = Math.abs((x.q || q0) - (q0 || x.q)); if (d2 < bd) { bd = d2; best = x; } }
   return { q: best.q || q0, size: best.s };   // v1.30.0-fix: property name (best.s)
 };
+function dtSizeBytes(s) {
+  const m = /(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB)/i.exec(String(s || ''));
+  if (!m) return 0;
+  const n = parseFloat(m[1]), u = m[2].toUpperCase();
+  return Math.round(n * ({ KB: 1024, MB: 1048576, GB: 1073741824, TB: 1099511627776 }[u] || 0));
+}
 function dtSortCards(cards) {
   if (!Array.isArray(cards)) return cards;
   const score = (c) => {
@@ -6142,8 +6159,8 @@ function dtSortCards(cards) {
     const text = String((c && (c.title || c.description)) || '');
     const srv = String((c && c._srv) || '') + ' ' + String((c && c.url) || '') + ' ' + String((c && c._direct) || '');
     const isPixel = /pixeldrain/i.test(srv) ? 0 : 1;
-    const isMultiOrHindi = /multi\s*audio|hindi/i.test(text) ? 0 : 1;
-    return [isPixel, -q, isMultiOrHindi];
+    const bytes = Number((c && c._bytes) || 0) || dtSizeBytes(c && (c._size || text));
+    return [isPixel, -bytes, -q];
   };
   // Stable sort: equal scores keep their original (insertion) order.
   const indexed = cards.map((c, i) => ({ c, i, k: score(c) }));
@@ -6160,7 +6177,7 @@ function dtSortCards(cards) {
 }
 async function dtTask(nameP, infoP, type, s, e, origin) {
   const T0 = Date.now();
-  const CAP = Number(process.env.DTCAP || 10400);
+  const CAP = Number(process.env.DTCAP || 30000);
   const dtSortCards = (cards) => {
     if (!Array.isArray(cards)) return cards;
     const score = (c) => {
@@ -6168,8 +6185,8 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
       const text = String((c && (c.title || c.description)) || '');
       const srv = String((c && c._srv) || '') + ' ' + String((c && c.url) || '') + ' ' + String((c && c._direct) || '');
       const isPixel = /pixeldrain/i.test(srv) ? 0 : 1;
-      const isMultiOrHindi = /multi\\s*audio|hindi/i.test(text) ? 0 : 1;
-      return [isPixel, -q, isMultiOrHindi];
+      const bytes = Number((c && c._bytes) || 0) || dtSizeBytes(c && (c._size || text));
+      return [isPixel, -bytes, -q];
     };
     const indexed = cards.map((c, i) => ({ c, i, k: score(c) }));
     indexed.sort((a, b) => {
@@ -6236,7 +6253,8 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
                 const key = DT_INDEX.linkKey(hh, id);
                 if (!DT_UNLOCK.has(key)) DT_UNLOCK.set(key, { url, ts: Date.now(), idx: 1 });
               }
-              const links = dtRowsToLinks(want.map(r => ({ h: Number(r[2]), q: Number(r[3]) > 0 ? Number(r[3]) + 'p' : '', id: DT_INDEX.linkKey(Number(r[2]), String(r[4])) })), SE, EP);
+              const want2 = want.filter(r => !DT_10BIT_TOKENS.has(String(r[4] || '')));
+              const links = dtRowsToLinks(want2.map(r => ({ h: Number(r[2]), q: Number(r[3]) > 0 ? Number(r[3]) + 'p' : '', id: DT_INDEX.linkKey(Number(r[2]), String(r[4])) })), SE, EP);
               if (links.length) { _shT = { slug: slugTry, links, n: want.length }; }
             }
           }
@@ -6339,7 +6357,7 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
         + (type === 'series' && SE > 0 ? '⧠ S' + SE + 'E' + EP : '⧠ Movie') + '\n' + lines;
       return {
         name: '\u25a5 ' + (qq || 'Auto') + ' \u25a5', title: txt, description: txt, quality: String(qq || ''),
-        url: pr.direct, _srv: 'deadtoons·' + srvTxt.replace('→', '-'), _direct: pr.direct, _dl: 1, _idx: cand._idx ? 1 : 0,
+        url: pr.direct, _srv: 'deadtoons·' + srvTxt.replace('→', '-'), _direct: pr.direct, _dl: 1, _idx: cand._idx ? 1 : 0, _qtext: String(cand.quality || ''), _bytes: Number(pr.size || 0) || dtSizeBytes(size), _size: size, _fname: String(pr.name || ''),
         behaviorHints: { notWebReady: false, isBingeable: true, filename: (pr.name || ('deadtoons-' + (qq || 'auto') + '.mkv')).trim() },
         bingeGroup: 'dtd|' + mlsNorm(TTL0) + '::' + (type === 'series' && SE > 0 ? 'S' + SE + 'E' + EP : 'm')
       };
@@ -6383,7 +6401,7 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
           cards.push({
             name: '\u25a5 ' + (qq || 'Auto') + ' \u25a5', title: txt, description: txt,
             // ★ IP-বাঁধা টোকেন ⇒ সবসময় আমাদের রিলে-পাথ (প্লেলিস্ট+সেগমেন্ট দুটোই)
-            quality: String(qq || ''), url: dhRelay(full, origin || ''), _srv: 'deadtoons', _direct: full,
+            quality: String(qq || ''), url: dhRelay(full, origin || ''), _srv: 'deadtoons', _direct: full, _qtext: String((links[0] && links[0].quality) || ''), _bytes: dtSizeBytes(size), _size: size,
             behaviorHints: { notWebReady: false, isBingeable: true, filename: 'deadtoons-' + (qq || 'auto') + '.m3u8' },
             bingeGroup: 'dt|' + mlsNorm(TTL) + '::' + (type === 'series' && SE > 0 ? 'S' + SE + 'E' + EP : 'm')
           });
@@ -6400,9 +6418,28 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
     //   ⇒ পরের ট্যাপে সব কার্ড, প্রথম ট্যাপেই DL-কার্ড (আগে প্রথম ট্যাপে শূন্য)।
     // ★ v1.34.430: প্রথম-ট্যাপেই ১১.৫সে-র মধ্যে সব DL-প্রমাণ + সব watch/HLS সার্ভার সমান্তরালে সংগ্রহ করি
     //   (আগে ২.২সে/৫.৮সে fast-return প্রথম ১টি কার্ড দেখেই বাকি DL ও watch কার্ড পরের ট্যাপে ঠেলে দিত)।
+    // Start unlocking missing links right away: the 15s gate runs in parallel
+    // with the watch/HLS stage, so the first request can return every card.
+    const dlBg = dlCands.filter(c => !DT_UNLOCK.has(String(c.id))).slice(0, 6);
+    if (dlBg.length) cards.$pend = 1;
+    let dlBgPromise = null;
+    if (dlBg.length && process.env.DTBG !== '0') {
+      dlBgPromise = Promise.all(dlBg.map(c => dtUnlockOne(c.id)
+        .then(u => (u ? dtFileProof(u, 8000) : null))
+        .then(pr => { if (DBG) console.error('[dt] dlbg ' + c.srv + ' ' + c.q + 'p proof=' + (pr ? 'ok' : 'null')); return (pr ? mkDlCard(c, pr) : null); }).catch(() => null))).then(list => {
+        const add = list.filter(Boolean);
+        if (!add.length) { if (cards.length) DT_C.set(ck, { ts: Date.now() - 25 * 60e3, cards: cards.slice() }); diag('dt', 'dl-bg none ready=' + dlReady.length + ' tried=' + dlBg.length); return; }
+        const cur = DT_C.get(ck);
+        const old = (cur && cur.cards) ? cur.cards.slice() : [];
+        for (const c of cards) if (!old.some(x => x.url === c.url)) old.push(c);
+        for (const c of add) if (!old.some(x => x.url === c.url)) old.push(c);
+        if (old && old.length) DT_C.set(ck, { ts: Date.now(), cards: dtSortCards(old) });
+        diag('dt', 'dl-bg +' + add.length);
+      }).catch(() => { });
+    }
     const watchP = dtWatchStage();
-    const allP = Promise.all([dlStage.catch(() => {}), watchP.catch(() => {})]);
-    const doneAll = await Promise.race([allP.then(() => true), new Promise(r => setTimeout(() => r(false), Math.max(1200, 20000 - (Date.now() - T0))))]);
+    const allP = Promise.all([dlStage.catch(() => {}), watchP.catch(() => {}), dlBgPromise || Promise.resolve()]);
+    const doneAll = await Promise.race([allP.then(() => true), new Promise(r => setTimeout(() => r(false), Math.max(1200, CAP - 1000 - (Date.now() - T0))))]);
     if (!doneAll) {
       cards.$pend = 1; DT_ST.cut = (DT_ST.cut || 0) + 1;
       if (cards.length) DT_C.set(ck, { ts: Date.now() - 20 * 60e3, cards: dtSortCards(cards.slice()) }); // ★ v1.34.143: খালি ফল ক্যাশ নয়
@@ -6420,32 +6457,8 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
       if (DBG) console.error('[dt] hard-cap return cards=' + finalCards.length + ' @' + (Date.now() - T0) + 'ms');
       return dtSortCards(finalCards.slice());
     }
-    const dlBg = dlCands.filter(c => !DT_UNLOCK.has(String(c.id))).slice(0, 6);   // ৪টিই সমান্তরাল (১৭সে একবারই)
-    // ★★ v1.34.22 (ইউজার: "Deadtoons Kono fsl, pixel or hub cloud theke Kono stream dei na"): আনলক (~১৭সে)
-    //   ব্যাকগ্রাউন্ডেই শেষ হয়, অথচ উত্তরটা আগে **full** ক্যাশ (১০মিন) হয়ে যেত ⇒ ডাউনলোড-কার্ড
-    //   রিফ্রেশেও দেখা যেত না। এখন $pend ⇒ partial (8s) + BG-stream-fetch ⇒ পরের খোলায়/রিফ্রেশে
-    //   FSL/Pixeldrain/HubCloud কার্ড ক্যাশে মার্জ হয়ে আসে।
-    if (dlBg.length) cards.$pend = 1;
-    let dlBgPromise = null;
-    if (dlBg.length && process.env.DTBG !== '0') {
-      // ব্যাকগ্রাউন্ড: ১৫সে-গেট ⇒ প্রমাণ ⇒ DT_C-তে কার্ড যোগ (৩০ মিনিট বেঁচে থাকে)
-      dlBgPromise = Promise.all(dlBg.map(c => dtUnlockOne(c.id)
-        .then(u => (u ? dtFileProof(u, 8000) : null))
-        .then(pr => { if (DBG) console.error('[dt] dlbg ' + c.srv + ' ' + c.q + 'p proof=' + (pr ? 'ok' : 'null')); return (pr ? mkDlCard(c, pr) : null); }).catch(() => null))).then(list => {
-        const add = list.filter(Boolean);
-        if (!add.length) { if (cards.length) DT_C.set(ck, { ts: Date.now() - 25 * 60e3, cards: cards.slice() }); diag('dt', 'dl-bg none ready=' + dlReady.length + ' tried=' + dlBg.length); return; } // ★ v1.34.22: ৫মিন-পুরনো ts ⇒ শীঘ্রই পুনঃচেষ্টা
-        const cur = DT_C.get(ck);
-        const old = (cur && cur.cards) ? cur.cards.slice() : [];
-        for (const c of cards) if (!old.some(x => x.url === c.url)) old.push(c);
-        for (const c of add) if (!old.some(x => x.url === c.url)) old.push(c);
-        if (old && old.length) DT_C.set(ck, { ts: Date.now(), cards: dtSortCards(old) });   // ★ v1.34.143: খালি তালিকা কখনো ক্যাশ নয়
-        diag('dt', 'dl-bg +' + add.length + ' (refresh এ যোগ হবে)');
-      }).catch(() => { });
-    }
-    if (cards.length && !dlBg.length) { DT_C.set(ck, { ts: Date.now(), cards: dtSortCards(cards.slice()) }); if (DT_C.size > 120) _shrink(DT_C, 0.5); }   // v1.32.0: মেমরি-সীমা ★ v1.34.22: dlBg চললে লেখা dl-bg-এর হাতে (নইলে HLS-মাত্র তালিকা পিন হয়)
-    if (dlBgPromise) {
-      try { await Promise.race([dlBgPromise, new Promise(r => setTimeout(r, Math.max(1000, 20000 - (Date.now() - T0))))]); } catch (e) { }
-    }
+    try { delete cards.$pend; } catch (e) { }
+    if (cards.length && !dlBg.length) { DT_C.set(ck, { ts: Date.now(), cards: dtSortCards(cards.slice()) }); if (DT_C.size > 120) _shrink(DT_C, 0.5); }
     const finalCards = (DT_C.get(ck) && DT_C.get(ck).cards && DT_C.get(ck).cards.length >= cards.length) ? DT_C.get(ck).cards : cards;
     diag('dt', 'cards=' + finalCards.length + ' slug=' + used.slug + ' @' + (Date.now() - T0) + 'ms');
     return dtSortCards(finalCards.slice());
@@ -17592,12 +17605,15 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     const _sdlRef = typeof SDL_MS === 'number' ? SDL_MS : Number(process.env.SDL || 11400);
     const _scutDef = Number(process.env.SCUT || 9300);
     const _fgCut = process.env.SCUT ? _scutDef : Math.max(1000, Math.min(Number(process.env.FGCUT || 10850), _sdlRef - 550));
+    const DTHOLD = Number(process.env.DTHOLD || 31000);   // wait for DeadToons unlock on the first request
+    const _dtLive = live.some(x => x.key === 'dt');
     _cutP = new Promise(r => { fireCut = r; });
     _watch = setInterval(() => {
       if (cutFlag) return;
       const el2 = Date.now() - t0;
+      const _dtWait = _dtLive && !_doneSet.has('dt') && !LONGX;
       const _hc = SLOWX ? Number(process.env.SCUTSLOW || 25000)
-        : (BGX ? Math.min(Number(process.env.SCUTBG || 11000), HARD_CAP_MS + Math.min(_LK.ms, 1500)) : Math.min(_fgCut, HARD_CAP_MS + Math.min(_LK.ms, 1500)));
+        : (BGX ? Math.min(Number(process.env.SCUTBG || 11000), HARD_CAP_MS + Math.min(_LK.ms, 1500)) : (_dtWait ? Math.max(_fgCut, DTHOLD) : Math.min(_fgCut, HARD_CAP_MS + Math.min(_LK.ms, 1500))));
       if (el2 >= _hc) { cutFlag = true; timedCut = true; try { fireCut(true); } catch (e) { } } // ক্যাপ: যা এসেছে তাই
       if (cutFlag && DBG) console.error('[cut] el=' + el2 + ' lit=' + lit + ' settled=' + settled + '/' + live.length + ' reason=' + (el2 >= _hc ? 'hard' : (el2 >= EARLY_MS && lit >= EARLY_N ? 'early' : (el2 >= Number(process.env.VDIM || 9500) && settled >= Math.ceil(live.length * Number(process.env.VDIMR || 0.7)) ? 'dim' : 'other'))));
       else if (el2 >= MIN_WAIT_MS && settled >= live.length) { cutFlag = true; try { fireCut(true); } catch (e) { } } // সব সেটেল → আর অপেক্ষা নয়
@@ -17633,13 +17649,14 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
       // ★ v1.26.3 (আগের ফিক্সটা ভুল ছিল — লগ-প্রমাণ: `[srccap]` সবসময় base মানে ফায়ার করত):
       //   `_LK.ms` মাইক্রোটাস্কে সেট হয়, আর ক্যাপের মান ৪০–৬০ms পর **ফায়ার করার সময়** পড়া হয়।
       let _base = _capSlow || Math.min(SRC_CAP_MS, SRC_CAP_MAP[x.key] || SRC_CAP_MS);   // ★ v1.34.175
+      if (x.key === 'dt' && !LONGX) _base = Math.max(_base, DTHOLD);
       let _deadKey = false;
       // ★ v1.34.159 (প্রোড `/_srcstats`: hm ০/১৫ @৭.৭সে · mls ০/১৫ @৬.৯সে · hd ০/১৫ @৩.৪সে):
       //   টানা ≥৬ কল শূন্য-কার্ড সোর্স foreground-এ পুরো বাজেট খায় ⇒ ছোট ক্যাপ; bg-তে পূর্ণ সুযোগ থাকে।
       try { const _e = SRC_STATS.get(x.key); if (process.env.SOURCE_DEADCAP === '1' && !['mls', 'mlb', 'hd', 'm4u', 'tx', 'cj'].includes(x.key) && !(BGX || SLOWX) && _e && _e.calls >= 6 && !_e.cards && (_e.streak0 || 0) >= Number(process.env.DEADCAPN || 6)) { _base = Math.min(_base, Number(process.env.DEADCAP || 4500)); _deadKey = true; } } catch (eD) { }
       const base = srcCapFor(x.key, _base);
       const capP = new Promise(r => { _tm = setInterval(() => {
-        const lim = x.key === 'hm' && !LONGX ? hmForegroundWindow() : ((x.key === 'm4u' || x.key === 'hd') && !LONGX ? ddlForegroundWindow() : (_capSlow || Math.min(BGX ? Number(process.env.SCUTBG || 11000) : _fgCut, base + _LK.ms)));
+        const lim = x.key === 'hm' && !LONGX ? hmForegroundWindow() : ((x.key === 'm4u' || x.key === 'hd') && !LONGX ? ddlForegroundWindow() : (_capSlow || (x.key === 'dt' && !BGX ? Math.max(_fgCut, base + _LK.ms) : Math.min(BGX ? Number(process.env.SCUTBG || 11000) : _fgCut, base + _LK.ms))));
         if (Date.now() - t0 >= lim) { clearInterval(_tm);
           // ★★ v1.34.163: **মৃত-সোর্সের ক্যাপ ⇒ risultati partial নয়** — নাহলে প্রতিটি উত্তর
           //   `$partial` হতো (কারণ hd/hm/mlb/rt সবসময় ক্যাপ হয়) ⇒ ক্যাশ ১৮০সে + প্রতি ট্যাপে
@@ -17668,7 +17685,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     if (SKEY) live.forEach(x => { try { x.p.then(v => stashPut(SKEY, x.key, v)).catch(() => { }); } catch (e) { } });
     // HM keeps its reviewed window. Only the two DDL providers under review
     // additionally get bounded same-request collection; CineJoy/others do not.
-    outsP = Promise.all(live.map((x, _idx) => (x.key === 'hm' || x.key === 'm4u' || x.key === 'hd') && !LONGX ? track(x, _idx) : Promise.race([
+    outsP = Promise.all(live.map((x, _idx) => (x.key === 'hm' || x.key === 'm4u' || x.key === 'hd' || (x.key === 'dt' && !LONGX)) ? track(x, _idx) : Promise.race([
       track(x, _idx),
       new Promise(r => setTimeout(() => r(null), uniLeft0)),
       (x.key === 'nx' ? nxCutP : _cutP).then(() => null)
@@ -18636,7 +18653,7 @@ function manifest(cfg, origin, cfgged) {
     id: cfgged ? 'community.xre.vidy.' + crypto.createHash('md5').update(JSON.stringify(cfg || {})).digest('hex').slice(0, 8) : 'community.xre.vidy.' + VERSION.replace(/\./g, ''),
     version: VERSION,
     name: 'Dead Toons India',
-    logo: (origin || '') + '/logo.png',
+    logo: (origin || '') + '/logo.png?v=2',
     description: 'Stream-only Dead Toons India (deadtoons.sbs) streams — self-contained, no external base URL required.',
     author: 'xre000001-ai',
     types: hasTv ? ['movie', 'series', 'tv'] : ['movie', 'series'],
@@ -18795,170 +18812,126 @@ function srvLabel(url) {
   return '';
 }
 function fmtCardText(c, hint) {
+  // Naming style follows the MovieLinkBD addon:
+  //   name/title : "Movie Name" or "Show Name S1"
+  //   description: "Language: Hindi | Quality: 1080p | Type: BluRay | Season: S1 | Codec: H.264 | Size: 1.2 GB"
+  //   filename   : "Movie Name [Hindi] 1080p.mkv"
   if (!c || typeof c !== 'object') return c;
   const desc = String(c.description || c.title || '');
   if (!desc) return c;
-  let t = '', e = '', s = '';
-  const tail = []; let seenSlot = false;
+  let titleLine = '', epLine = '', srcLine = '', extraInfo = '';
   for (const raw of desc.split('\n')) {
-    const ln = String(raw).replace(/\s+$/, '').trim();
+    const ln = String(raw).trim();
     if (!ln) continue;
     const ch = ln.charAt(0);
-    /* ★ v1.34.382: nexa-র নিজের ছাঁচ (⧉ শিরোনাম / ⚲ সোর্স·রেজ·অডিও / ⊞ nexa ◇ কোয়ালিটি)
-       আগে চেনা হতো না ⇒ `if (!t || !s) return c`-এ পড়ে কার্ড-লেখা অপরিবর্তিত থাকত, পরে
-       fmt-ধাপে বাদ পড়ার পথ খুলত। এখন সরাসরি "হাত দেব না"। */
-    if (ch === '\u25a4' || ch === '\u25a6' || ch === '\u229e') {
-      /* ★★ v1.34.392 (ইউজার: "stream card format toh ulot palot hoia gese") — nexa-র কার্ডকে
-         vidy-র **একই ছাঁচে** অনুবাদ করি (আগে ওর লেখা হুবহু রাখা হতো ⇒ পাশাপাশি এলোমেলো দেখাত):
-           ▤ Title (2010)            → ⧉ Title | 2010 |
-           ▦ nova · 3840x1600 ♫ X    → ⌘ Nova ⌗ X        (সোর্স-লাইন)
-           ⊞ nexa ◇ 1440p            → বাদ (কোয়ালিটি `▥ 1440 ▥` নাম-ব্যাজেই আছে) */
-      if (ch === '\u25a4') {
-        const body = ln.replace(/^\u25a4\s*/, '');
-        const py = /\s*\(\s*((?:19|20)\d{2})\s*\)\s*$/.exec(body);
-        const ty = py ? py[1] : '';
-        const hd = (py ? body.slice(0, py.index) : body).trim();
-        if (!t && hd) t = '\u29c9 ' + hd + (ty ? ' | ' + ty + ' |' : ' |');
-        continue;
-      }
-      if (ch === '\u25a6' && !s) {
-        const body = ln.replace(/^\u25a6\s*/, '').replace(/\u266b/g, '\u2317').replace(/\s*\u00b7\s*/g, ' \u00b7 ');
-        s = '\u2318 ' + body.trim();
-        seenSlot = true;
-        continue;
-      }
-      /* ★★ v1.34.402 (আমারই বাগ): `⊞`-দিয়ে-শুরু সোর্স-লাইনকেও nexa-র কোয়ালিটি-লাইন ভেবে বাদ
-         দিচ্ছিলাম ⇒ MovieBox/Multimovies/Movies4u/Sky/MovieLinkBD/AsianTV-এর কার্ড **একেবারে
-         ফরম্যাটই হতো না** (তাই "format thik nai")। এখন শুধু সত্যিকারের `⊞ nexa ◇ …` বাদ যায়,
-         বাকি `⊞`-লাইনই সোর্স-লাইন। */
-      if (ch === '\u229e') {
-        if (/^\u229e\s*nexa\b\s*\u25c7/i.test(ln)) continue; // only the legacy quality line, not a real Nexa source line
-        if (!s) { s = '\u2318 ' + ln.replace(/^\u229e\s*/, '').trim(); seenSlot = true; }
-        continue;
-      }
-      continue;
-    }
-    if (!t && ch === '\u29c9') { t = ln; continue; }                       // ⧉
-    if (!e && (ch === '\u23e3' || ch === '\u29e0')) { e = ln; continue; }  // ⏣ / ⧠
-    if (!s && (ch === '\u2318' || ch === '\u229e')) { s = ln; seenSlot = true; continue; } // ⌘ / ⊞
-    if (seenSlot) tail.push(ln);                                          // ⓘ/প্যাক-নোট — কখনো বাদ যায় না
+    if (!titleLine && ch === '\u29c9') { titleLine = ln; continue; }
+    if (!titleLine && ch === '\u25a4') { titleLine = '\u29c9 ' + ln.replace(/^\u25a4\s*/, ''); continue; }
+    if (!epLine && (ch === '\u23e3' || ch === '\u29e0')) { epLine = ln; continue; }
+    if (!srcLine && (ch === '\u2318' || ch === '\u229e' || ch === '\u25a6')) { srcLine = ln; continue; }
+    if (ch === '\u24d8' && !extraInfo) { extraInfo = ln.replace(/^\u24d8\s*/, ''); continue; }
   }
-  if (!t && (/^nex\|/.test(String((c && c.bingeGroup) || '')) || (c && c._src === 'nex'))) {
-    const _nm0 = String((c && c.description) || '').split('\n').map(x => x.trim()).filter(Boolean)[0] || '';
-    const _b0 = _nm0.replace(/^[\u25a4\u25a6\u229e\u29c9\u2318]+\s*/, '');
-    if (_b0) t = '\u29c9 ' + _b0 + ' |';
-  }
-  if (!t || !s) return c;                                                  // চেনা-ছাঁচ নয় ⇒ হাত নয়
-  // ---- শিরোনাম-লাইন ----
-  let body = t.replace(/^\u29c9\s*/, '');
-  let year = (/\|\s*((?:19|20)\d{2})\s*(?:\||$)/.exec(body) || [])[1] || '';
+  if (!titleLine || !srcLine) return c;
+
+  let body = titleLine.replace(/^\u29c9\s*/, '').trim();
+  let year = '';
+  const ym = /\|\s*((?:19|20)\d{2})\s*(?:\||$)/.exec(body);
+  if (ym) { year = ym[1]; body = body.replace(ym[0], ' '); }
   let head = (body.split('|')[0] || '').trim();
   const py = /\(\s*((?:19|20)\d{2})\s*\)/.exec(head);
   if (py) { year = year || py[1]; head = head.replace(py[0], ' '); }
   head = head.replace(FMT_BR, ' ').replace(FMT_JUNK, ' ')
-    .replace(/\s*&\s*(?:Dual(?:\s?Audio)?|Audio)\b.*$/i, '')   // '[Hindi & English] … Dual' ⇒ লেজ-কাটা
+    .replace(/\s*&\s*(?:Dual(?:\s?Audio)?|Audio)\b.*$/i, '')
     .replace(/\bDual\s?Audio\b/gi, ' ')
-    .replace(/[\s&·,;\/\-–]+$/g, '')                            // লেজের বাড়তি চিহ্ন
+    .replace(/[\s&·,;\/\-–]+$/g, '')
     .replace(/\s{2,}/g, ' ').trim();
-  if (!head || head.length > 140) return c;                     // খালি/অদ্ভুত ⇒ আগের-লেখাই-থাক
-  const headLine = '\u29c9 ' + head + (year ? ' | ' + year + ' |' : ' |');
-  // ---- এপিসোড-লাইন (সিরিজ) — মুভিতে লাইনটাই বাদ ----
-  let epLine = '';
-  const sm = /S(\d{1,3})\s*E(\d{1,4})/i.exec(e);
-  if (sm) {
-    let nm = '';
-    const cut = e.indexOf('\u2022');
-    if (cut >= 0) nm = e.slice(cut + 1).trim();
-    if (!nm && hint && hint.epT) nm = String(hint.epT).trim();
-    nm = nm.replace(/[|•\s]+$/g, '').replace(/\s{2,}/g, ' ').slice(0, 80);
-    epLine = ' \u23e3 S' + (parseInt(sm[1], 10) || 1) + 'E' + (parseInt(sm[2], 10) || 1) + (nm ? ' \u2022 ' + nm : '');
-  } else {
-    // প্যাক/অটো-মার্কার ("S1 Pack", "Complete") — SxEy নেই বলে লাইনটা ফেলে দেওয়া যাবে না
-    const bob = e.replace(/^[\u23e3\u29e0]\s*/, '').trim();
-    if (bob && !/^movie$/i.test(bob)) epLine = ' \u23e3 ' + bob.slice(0, 60);
+  if (!head || head.length > 140) return c;
+
+  let season = '';
+  const seM = /S(\d{1,3})\s*E(\d{1,4})/i.exec(epLine);
+  if (seM) season = 'S' + (parseInt(seM[1], 10) || 1);
+  else { const ssM = /S(\d{1,3})/i.exec(epLine); if (ssM) season = 'S' + (parseInt(ssM[1], 10) || 1); }
+  if (c._pack) season = 'S' + c._pack;
+
+  let rest = srcLine.replace(/^[\u2318\u229e\u25a6]\s*/, '').trim();
+  for (let g = 0; g < 12; g++) {
+    const m = /\s*\u2022\s*([A-Za-z0-9 ._\u00b7\/:-]{1,34})\s*$/.exec(rest);
+    if (!m) break;
+    rest = rest.slice(0, m.index).trim();
   }
-  if (c._mlsSeasonFile && sm) epLine = ' \u23e3 S' + (parseInt(sm[1], 10) || 1) + (c._mlsUnmarked ? ' · Season listing' : ' · Season file');
-  // ---- সোর্স-লাইন (+ • সার্ভার) ----
-  let rest = s.replace(/^[\u2318\u229e]\s*/, '').trim();
-  // ★ v1.33.0: **যতগুলো ট্রেইলিং `• X` আছে সবই কাটা** — নইলে fmtCardText দুইবার চললে
-  //   `• Miami • Miami`, MLSBD-তে `• gdflix ×১০` হতো (মাপা-বাগ)। সার্ভার-লেবেল নিচে আবার বসে।
-  for (let _g = 0; _g < 12; _g++) {
-    const _m = /\s*\u2022\s*([A-Za-z0-9 ._\u00b7\/:-]{1,34})\s*$/.exec(rest);
-    if (!_m) break;
-    const lb = _m[1].trim();
-    if (!/^(?:\d|S\d)/i.test(lb)) { rest = rest.slice(0, _m.index).trim(); continue; }
-    break;
-  }
-  const SRV_CANON = { gdflix: 'Google Drive', gdrive: 'Google Drive', 'google drive': 'Google Drive', drive: 'Google Drive', pixeldrain: 'Pixeldrain', pd: 'Pixeldrain', hubcloud: 'HubCloud', hubdrive: 'HubCloud', fsl: 'FSL', instantcloud: 'InstantCloud', xcloud: 'XCloud', 'deadtoons\u00b7pixeldrain': 'Pixeldrain', 'deadtoons\u00b7hubcloud': 'HubCloud', 'deadtoons\u00b7hubcloud-pixel': 'Pixeldrain', 'hubcloud-pixel': 'Pixeldrain' };
-  let _sv0 = String((c && c._srv) || '').trim();
-  // Remote Nexa cards may carry their server only in the native source line.
-  // Recover that display label before the idempotent trailing-server cleanup.
-  if (!_sv0 && c && (c._src === 'nex' || c._nxSrc || /^nex\|/.test(String(c.bingeGroup || '')))) {
-    const ns = /\s*\u2022\s*([A-Za-z0-9 ._\u00b7\/:-]{1,34})\s*$/.exec(s);
-    if (ns) _sv0 = ns[1].trim();
-  }
-  if (_sv0 && !/[A-Za-z]/.test(_sv0)) _sv0 = '';        // ★ v1.33.0: `• 🎬` জাতীয় অর্থহীন লেবেল নয়
-  let srv = SRV_CANON[_sv0.toLowerCase()] || _sv0 || srvLabel(c.url);   // v1.27.16 + v1.33.0 canonical
-  // ★ v1.27.12 (ইউজার: "description quality keno diso, oita toh title ei ase"): **কোয়ালিটি (1080p/720p/4K)**
-  //   বাদ (রেজোলিউশন তো `name`-এই `▥ 1080 ▥` আছে ⇒ ডাবল দেখাত)। **সাইজ (3.1GB) থাকে** — ওটা আর কোথাও নেই।
-  //   ভাষা/অডিও (Hindi · English · Dual-Audio) সবই থাকে; `⌗`-এর আগের সোর্স-নামও অটুট।
-  // ★ v1.27.15: কিছু সোর্স কোড-নাম দেয় ("esla", "ptbr") — কার্ডে আসল ভাষার নাম দেখাই
-  const LANG_FIX = { esla: 'Spanish', eslatino: 'Spanish', ptbr: 'Portuguese', ptpt: 'Portuguese', latino: 'Spanish', tamilrockers: 'Tamil' };
-  const qDrop = x => {
-    let y = x.replace(/\b(?:2160|1440|1080|720|480|360)\s?[pP]\b/g, ' ').replace(/\b\d{3,4}\s*[x\u00d7]\s*\d{3,4}\b/gi, ' ').replace(/\b(?:4K|UHD)\b/gi, ' ')
-      .replace(/\s{2,}/g, ' ').trim();
-    const lf = LANG_FIX[y.toLowerCase().replace(/[^a-z]/g, '')];
-    return lf && y.length <= 12 ? lf : y;
-  };
   const ci = rest.indexOf('\u2317');
-  // `nex` is the transport key, not the remote addon's actual source name.
-  const srcName = fmtSrcName(qDrop(ci >= 0 ? rest.slice(0, ci) : rest), { src: c && (c._src === 'nex' ? '' : c._src) });
-  // ★ v1.33.0: সার্ভার-লেবেল == সোর্স-নাম (যেমন movies4u) ⇒ ডাবল `• x • x` নয়
-  {
-    const _nz = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (srv && srcName && (_nz(srv) === _nz(srcName) || _nz(srcName).indexOf(_nz(srv)) === 0)) srv = '';
+  const left = ci >= 0 ? rest.slice(0, ci).trim() : rest;
+  const attrRaw = ci >= 0 ? rest.slice(ci + 1) : '';
+  const parts = attrRaw.split('\u00b7').map(x => x.trim()).filter(Boolean);
+  const audio = parts.shift() || '';
+  const LANG_ALIAS = { jpn: 'Japanese', eng: 'English', hin: 'Hindi', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', ben: 'Bengali', ban: 'Bengali', urd: 'Urdu', pun: 'Punjabi', spa: 'Spanish', fra: 'French', ger: 'German', kor: 'Korean', ara: 'Arabic' };
+  const langNames = [];
+  String(audio).replace(/[[\]()]/g, ' ').replace(/[+&\/,]/g, ' ').split(/\s+/).forEach(tok => {
+    const k = tok.toLowerCase().replace(/[^a-z]/g, '');
+    const L = LANG_ALIAS[k] || fmtLangOf(tok);
+    if (L && langNames.indexOf(L) < 0) langNames.push(L);
+  });
+  let lang = langNames.length ? langNames[0] : '';
+  if (!lang && c._lang) { const L = fmtLangOf(String(c._lang)); if (L) lang = L; }
+
+  const allText = [head, titleLine, epLine, srcLine, extraInfo, left].join(' ');
+  const qFromCard = String(c.quality || '').replace(/[^0-9]/g, '');
+  const qOldName = (String(c.name || '').match(/(\d{3,4})/) || [])[1] || '';
+  const qNum = qFromCard || qOldName || (allText.match(/\b(2160|1440|1080|720|480|360)\s*p?\b/i) || [])[1] || '';
+  const quality = qNum ? (qNum + 'p') : '';
+  let stype = '';
+  const sm = /\b(?:WEB[ ._-]?DL|WEB[ ._-]?Rip|BD[ ._-]?Rip|Blu[ ._-]?Ray|HD[ ._-]?Rip|HDTV|DVD[ ._-]?Rip)\b/i.exec(allText);
+  if (sm) {
+    const rawT = sm[0].toLowerCase().replace(/[^a-z]/g, '');
+    stype = rawT === 'webdl' ? 'WEB-DL' : rawT === 'webrip' ? 'WEBRip' : rawT === 'bdrip' ? 'BDRip'
+      : rawT === 'bluray' ? 'BluRay' : rawT === 'hdrip' ? 'HDRip' : rawT === 'hdtv' ? 'HDTV' : 'DVDRip';
   }
-  // ★ v1.27.16 (ইউজার: 2 audio হলে dual, 3+ হলে multi, single হলে ওই ভাষার নাম):
-  //   ভাষা-টোকেন গুনে অডিও-লেবেল এক-নিয়মে — ১ ⇒ সেই ভাষা, ২ ⇒ Dual Audio, ৩+ ⇒ Multi Audio।
-  //   ভাষা-নয় এমন টোকেন (সাইজ · HEVC · Subbed · Dual-Audio…) অপরিবর্তিত; সোর্স-নাম অটুট।
-  // ★ v1.33.0: `Dual Audio [Hindi+English]` জাতীয় টোকেন ভেঙে ভাষা-গণনা সঠিক করা
-  const _attrRaw = ci < 0 ? '' : rest.slice(ci + 1)
-    .replace(/[\[\]()]/g, '\u00b7').replace(/\s*[+&\/]\s*/g, '\u00b7')
-    .replace(/\b(?:subs?|subbed|dubbed)\b/gi, ' ');
-  const tparts = _attrRaw.split('\u00b7').map(qDrop).filter(Boolean);
-  const _langs = [], _extras = [];
-  for (const _p of tparts) {
-    /* ★ v1.34.401: কাঁচা কোড (ptbr/esla/…) আর emoji-আবর্জনা সরাসরি বাদ/অনুবাদ */
-    const _clean = String(_p || '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ').replace(/\s{2,}/g, ' ').trim();
-    if (!_clean) continue;
-    const _L0 = LANG_FIX[String(_clean).toLowerCase().replace(/[^a-z]/g, '')];
-    const _L = fmtLangOf(_L0 || _clean);
-    if (_L) { if (_langs.indexOf(_L) < 0) _langs.push(_L); } else _extras.push(_clean);
+  let codec = '';
+  const cFromText = txt => {
+    if (/\b(?:hevc|h\.?265|x265)\b/i.test(txt)) return 'HEVC';
+    if (/\b(?:avc|h\.?264|x264)\b/i.test(txt)) return 'H.264';
+    if (/\bav1\b/i.test(txt)) return 'AV1';
+    return '';
+  };
+  codec = cFromText(allText);
+  let size = '';
+  for (const p of parts) {
+    const sz = /\b(\d+(?:\.\d+)?\s*(?:KB|MB|GB|TB))\b/i.exec(p);
+    if (sz && !size) { size = sz[1].replace(/\s+/g, ' '); continue; }
+    if (!codec) codec = cFromText(p);
   }
-  // ★ v1.33.0: ভাষা গণনা না হলে কার্ডের নিজের `_lang` থেকে; আর "Dual Audio"-জাতীয় নকল এক্সট্রা বাদ
-  if (!_langs.length && c && c._lang) { const _L = fmtLangOf(String(c._lang)); if (_L) _langs.push(_L); }
-  const _au = _langs.length === 1 ? _langs[0] : _langs.length === 2 ? 'Dual Audio' : _langs.length >= 3 ? 'Multi Audio' : '';
-  // ★ v1.33.0: ভাষা-গণনা হয়েছে তখনই "Dual/Multi Audio"-জাতীয় নকল টোকেন বাদ; নাহলে টোকেনটাই একমাত্র তথ্য
-  const _extras2 = _au ? _extras.filter(x => !/^(?:dual|multi|original|single)\s*audio$/i.test(String(x).trim())) : _extras;
-  const _bits = [_au].concat(_extras2).filter(Boolean);
-  rest = (srcName || '') + (_bits.length ? ' \u2317 ' + _bits.join(' \u00b7 ') : '');
-  rest = rest.replace(/(?:\s*\u00b7\s*){2,}/g, ' \u00b7 ').replace(/[\s\u00b7]+$/, '').trim();
-  /* ★ v1.34.402: লেজে ঝুলে থাকা বিভাজক (`English •`) পরিষ্কার */
-  rest = rest.replace(/\s*\u2022\s*$/, '').trim();
-  if (!rest) return c;                                                   // সব বাদ পড়ে খালি ⇒ পুরোনো-লেখাই-থাক
-  const sLine = ' \u2318 ' + rest + (srv ? ' \u2022 ' + srv : '');
-  const out = [headLine, epLine, sLine].concat(tail).filter(Boolean).join('\n');
-  // ★ v1.33.0: রেজোলিউশন-ব্যাজ সব কার্ডে একই গ্লিফে (`▥ 1080 ▥`), Auto হলে নাম-অপরিবর্তিত
-  try {
-    const q = String((c && c.quality) || '').replace(/[^0-9]/g, '');
-    if (/^\d{3,4}$/.test(q)) c.name = '\u25a5 ' + q + ' \u25a5';
-  } catch (eN) { }
-  /* ★★ v1.34.401 (ইউজার: "card format sob source er dekho, ekhon format thik nai") — আসল-বাগ:
-     fmtCardText শুধু `description` লিখত, কিন্তু Stremio কার্ডে দেখায় **`title`** ⇒ পুরোনো লেখাই
-     থেকে যেত (তাই এক-এক সোর্সে এক-এক ছাঁচ)। এখন দুটোই একসাথে। */
-  if (out === desc && String(c.title || '') === out) return c;
-  c.description = out;
-  c.title = out;                                                // Miami-তে title == description
+  if (!size) { const sz = /\b(\d+(?:\.\d+)?\s*(?:KB|MB|GB|TB))\b/i.exec(allText); if (sz) size = sz[1].replace(/\s+/g, ' '); }
+
+  const cleanTag = x => String(x || '').replace(/[\[\]]/g, '').replace(/\s+/g, ' ').trim();
+  const disp = head + (season ? ' ' + season : '');
+  const dparts = [];
+  if (lang) dparts.push('Language: ' + cleanTag(lang));
+  if (quality) dparts.push('Quality: ' + quality);
+  if (stype) dparts.push('Type: ' + stype);
+  if (season) dparts.push('Season: ' + season);
+  if (codec) dparts.push('Codec: ' + codec);
+  if (size) dparts.push('Size: ' + size);
+  let descText = dparts.join(' | ');
+  if (!descText) descText = [left, attrRaw].filter(Boolean).join(' | ');
+  if (extraInfo) descText += ' | ' + extraInfo;
+
+  const srcUrl = String(c._direct || c.url || '');
+  let ext = '';
+  if (/\.m3u8(?:\?|$)|\/hls\//i.test(srcUrl)) ext = 'm3u8';
+  else if (/\.mp4(?:\?|$)/i.test(srcUrl)) ext = 'mp4';
+  else if (/\.webm(?:\?|$)/i.test(srcUrl)) ext = 'webm';
+  if (!ext) {
+    const oldFn = String((c.behaviorHints && c.behaviorHints.filename) || '');
+    const fm = /\.(mkv|mp4|webm|m3u8)$/i.exec(oldFn);
+    ext = fm ? fm[1].toLowerCase() : 'mkv';
+  }
+  const baseFn = disp.replace(/[\\/:*?"<>|]/g, '').trim() || 'video';
+  const filename = baseFn + (quality ? ' ' + quality : '') + '.' + ext;
+
+  c.name = disp;
+  c.title = disp;
+  c.description = descText;
+  c.behaviorHints = Object.assign({}, c.behaviorHints || {});
+  c.behaviorHints.filename = filename;
   return c;
 }
 const fmtCards = (cards, hint) => { if (!Array.isArray(cards)) return cards; for (const c of cards) fmtCardText(c, hint); return cards; };
@@ -20546,6 +20519,13 @@ const CG_SRC = new Map();      // src -> { ok, fail, down }
 const RT_WARMED = new Map();
 
 function sendStreams(res, skey, plog, ms, cards, ua, cfg) {
+  // Remove 10-bit quality streams only; keep every other stream.
+  try {
+    if (Array.isArray(cards)) {
+      const is10 = c => !!c && /10\s*[-_.]?\s*bit/i.test([c.name, c.title, c.description, c.quality, c._hq, c._quality, c._qtext, c.url, c._direct, c.bingeGroup, c._fname, c.behaviorHints && c.behaviorHints.filename].filter(Boolean).join(' '));
+      for (let i = cards.length - 1; i >= 0; i--) if (is10(cards[i])) cards.splice(i, 1);
+    }
+  } catch (e) { }
   try { if (!(cfg && (cfg.__bg || cfg.__slow))) { LR.el = ms; LR.total = Array.isArray(cards) ? cards.length : 0; LR.path = String(skey || '').slice(0, 60); LR.pend = !!(cards && cards.$pend); } } catch (e) { }   // ★ v1.34.139 + v1.34.443 (bg/slow নিজের সময় fg-র রেকর্ডে নয়)
   const partial = !!(cards && cards.$partial);
   // ★★ v1.21.2 (ইউজার: "Tumi vidy beamup relay diso keno, eijonnoi eto somossa — age direct e thik cholto; direct koro,
@@ -20734,7 +20714,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
         cfg.__reqUrl = (cm2 ? '/cfg/' + cm2[1] : '') + p + (_qs0 ? '?' + _qs0 : '');
       } catch (_) { cfg.__reqUrl = (cm2 ? '/cfg/' + cm2[1] : '') + p; }
     }
-    if (CINEJOY.handle(req, res, p)) return; // CineJoy status and static manifests only; never media bytes.
+    if (CINEJOY && CINEJOY.handle(req, res, p)) return; // CineJoy status and static manifests only; never media bytes.
     // Small text-only AniZone subtitle relay: source CDN sends an AniZone-only
     // CORS header and octet-stream, which prevents external web clients loading it.
     { const sm = p.match(/^\/azsub\/([A-Za-z0-9_-]{10,3000})\/subtitle\.(srt|vtt|ass|ssa)$/i);
@@ -20774,7 +20754,7 @@ const server = http.createServer((req, res) => FG_CONTEXT.run({ active: true }, 
     if (p === '/logo.png') {
       try {
         const lb = fs.readFileSync(path.join(__dirname, 'logo.png'));
-        res.writeHead(200, { 'content-type': 'image/png', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=86400' });
+        res.writeHead(200, { 'content-type': 'image/png', 'access-control-allow-origin': '*', 'cache-control': 'no-store, max-age=0' });
         return res.end(lb);
       } catch (eL) { return sendJson(res, 404, { error: 'no logo' }); }
     }

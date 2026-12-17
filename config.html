@@ -17,7 +17,7 @@ html,body{margin:0;padding:0;background:var(--bg2);color:var(--tx);font:14px/1.5
 body{min-height:100vh;background:radial-gradient(900px 400px at 85% -8%,rgba(225,29,72,.13),transparent 60%),radial-gradient(800px 400px at -5% 18%,rgba(145,63,226,.11),transparent 58%),linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%)}
 .wrap{max-width:760px;margin:0 auto;padding:28px 20px 60px}
 .hdr{display:flex;align-items:center;gap:14px;margin-bottom:24px}
-.logo{width:44px;height:44px;border-radius:12px;background:var(--gra);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;color:#fff}
+.logo{width:44px;height:44px;border-radius:12px;object-fit:cover;display:block}
 .hdr h1{margin:0;font-size:22px;font-weight:850;letter-spacing:-.3px}
 .hdr p{margin:2px 0 0;color:var(--mut);font-size:13px}
 .card{background:rgba(22,22,28,.88);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:16px}
@@ -43,7 +43,7 @@ body{min-height:100vh;background:radial-gradient(900px 400px at 85% -8%,rgba(225
 <body>
 <div class="wrap">
   <div class="hdr">
-    <div class="logo">DT</div>
+    <img class="logo" src="/logo.png?v=2" alt="Dead Toons India logo">
     <div>
       <h1>Dead Toons India</h1>
       <p>Configure your streams, then install the addon in Stremio.</p>
