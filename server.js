@@ -3639,7 +3639,7 @@ const NXDEADLINE = Math.max(Number(process.env.NXDEADLINE || 0), 22000);   // �
 // ★★ v1.34.140 (প্রোড-মাপা ১২-১১-২০২৬): এজ-গেটওয়ে ~১২সে-তে **৫০৪** দেয় (`error code: 504`) ⇒ ওই
 //   ট্যাপে ইউজার **শূন্য কার্ড** পায় (মাপা: tmdb916224 ও tt0903747:1:1 ৫০৪; ১১.৩–১২.২সে-র উত্তর পাস করে)।
 //   তাই মোট বাজেট ১১.৫সে → **৯.৮সে** (unify+send সহ ~১০.৩সে) — নিরাপদ দূরত্ব। `SDL` env দিয়ে টিউনযোগ্য।
-const SDL_MS = Number(process.env.SDL || 34000)  /* DT links need the 15s unlock gate; first request waits for all cards */;
+const SDL_MS = Number(process.env.SDL || 10400)  /* stay under the beamup edge timeout; DT returns ready cards fast and merges late ones in the background */;
 const NXEXTRA = Math.max(Number(process.env.NXEXTRA || 0), 10500); // v1.15.25 (ইউজার: "আগে শেষ হলে আগেই রেজাল্ট, না হলে ১২সে পর্যন্ত"): NetHex-এর-জন্য-১২সে-পর্যন্ত-ধরে-রাখো — রেডি-হলে-রেস-আগেই-জেতে, instant-অক্ষত
 const NXCOLDX = Math.max(Number(process.env.NXCOLDX || 0), 8500); // ★ v1.17.52: ১২সে-এ NetHex প্রায়ই ক্যাপের পরে ফিরত ⇒ ফসল থেকে ঝরে যেত // v1.15.25: ১২সে-ইউজার-সীমা (কার্ড-থাকলেও-না-শেষ-হলে-১২সে-পর্যন্ত-ধরো; শেষ-হলে-আগেই)
 const NXHARD = Math.max(Number(process.env.NXHARD || 0), 7000);   // ★ v1.34.140: 12000 → 9000 (SDL-এর ভিতরে; নইলে ৫০৪) // v1.15.25 (ইউজার-নির্দেশ): ফাঁকা-কার্ডে-পূর্ণ-১২সে-বরাদ্দ — স্ট্রিম-উত্তর-সর্বোচ্চ-১২সে (আগে-শেষ=আগে-ফল)
@@ -6177,7 +6177,7 @@ function dtSortCards(cards) {
 }
 async function dtTask(nameP, infoP, type, s, e, origin) {
   const T0 = Date.now();
-  const CAP = Number(process.env.DTCAP || 30000);
+  const CAP = Number(process.env.DTCAP || 8400);
   const dtSortCards = (cards) => {
     if (!Array.isArray(cards)) return cards;
     const score = (c) => {
@@ -6448,10 +6448,11 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
         const old = (cur && cur.cards) ? cur.cards.slice() : [];
         const seen = new Set(old.map(x => x.url));
         const add = cards.filter(c => !seen.has(c.url));
-        if (add.length) DT_C.set(ck, { ts: Date.now(), cards: old.concat(add) });
-        if (DBG) console.error('[dt] bg-merge(cut) +' + add.length + ' total=' + (old.length + add.length));
+        const merged = old.concat(add);
+        if (merged.length) DT_C.set(ck, { ts: Date.now(), cards: dtSortCards(merged) });
+        if (DBG) console.error('[dt] bg-merge(cut) +' + add.length + ' total=' + merged.length);
       }).catch(() => { });
-      try { await Promise.race([allP, new Promise(r => setTimeout(r, Math.max(1000, 5000)))]); } catch (e) { }
+      try { await Promise.race([allP, new Promise(r => setTimeout(r, Math.max(300, Number(process.env.DTGRACE || 900))))]); } catch (e) { }
       const cur2 = DT_C.get(ck);
       const finalCards = (cur2 && cur2.cards && cur2.cards.length > cards.length) ? cur2.cards : cards;
       if (DBG) console.error('[dt] hard-cap return cards=' + finalCards.length + ' @' + (Date.now() - T0) + 'ms');
@@ -17609,7 +17610,7 @@ async function withSources(cardsP, srcs, cfg, t0, mkey, lookupP) {
     const _sdlRef = typeof SDL_MS === 'number' ? SDL_MS : Number(process.env.SDL || 11400);
     const _scutDef = Number(process.env.SCUT || 9300);
     const _fgCut = process.env.SCUT ? _scutDef : Math.max(1000, Math.min(Number(process.env.FGCUT || 10850), _sdlRef - 550));
-    const DTHOLD = Number(process.env.DTHOLD || 31000);   // wait for DeadToons unlock on the first request
+    const DTHOLD = Number(process.env.DTHOLD || 9900);   // stay under the beamup edge timeout; DT returns early and merges the rest in the background
     const _dtLive = live.some(x => x.key === 'dt');
     _cutP = new Promise(r => { fireCut = r; });
     _watch = setInterval(() => {
