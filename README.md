@@ -1,10 +1,10 @@
-# Vidy Addon
+# Dead Toons India Addon
 
 Stremio / Nuvio compatible **stream-only** multi-source add-on (`tt…` and `tmdb…` IDs) resolving direct CDN/HLS/MKV links with per-source filtering, bounded latency, and background-indexed catalogs.
 
 ## Capabilities
 
-- **29 Individually Configurable Sources** — Vidy (9 adaptive servers), MovieBox (`nx`), CineJoy (`cj`, 4 HLS fleets: Light, Nebula, Sirius, Polaris), DeadToons (`dt`), MLSBD (`mls`), MovieLinkBD (`mlb`), HDHub4u (`hd`), HindMovie (`hm`), Movies4u (`m4u`), SkyMoviesHD (`sky`), MultiMovies (`mm`), ToonWorld (`tw`), RareToons (`rt`), AniZone (`az`), Vidsrc (`vsp`), AsianTV (`ott`), and remote Nexa / Texa / Lexa providers (`p4u`, `nm`, `vn`, `ap`, `ra`, `ak`, `bb`, `kh`, `as`, `mr`, `cn`, `vg`, `fl`).
+- **Configurable Sources** — MovieBox (`nx`), CineJoy (`cj`, 4 HLS fleets: Light, Nebula, Sirius, Polaris), DeadToons (`dt`), MLSBD (`mls`), MovieLinkBD (`mlb`), HDHub4u (`hd`), HindMovie (`hm`), Movies4u (`m4u`), SkyMoviesHD (`sky`), MultiMovies (`mm`), ToonWorld (`tw`), RareToons (`rt`), AniZone (`az`), Vidsrc (`vsp`), AsianTV (`ott`), and remote Nexa / Texa / Lexa providers (`p4u`, `nm`, `vn`, `ap`, `ra`, `ak`, `bb`, `kh`, `as`, `mr`, `cn`, `vg`, `fl`).
 - **Sharded Background Indexers** — Scheduled GitHub Actions workflows maintain immutable data-branch snapshots for DeadToons (`deadtoons-index`), MLSBD (`mls-index-sandbox-data`), and MovieLinkBD (`movielinkbd-index`) with zero foreground scraping overhead on indexed hits.
 - **MovieLinkBD-style Naming** — Stream cards use `Movie Name` / `Show Name S1` titles, with `Language: Hindi | Quality: 1080p | Season: S1 | Codec: H.264 | Size: 1.2 GB` descriptions and `Movie Name 1080p.mkv` filenames, a 720p+ quality floor, native ISO-639-2 subtitle track retention (`az`, `mm`, `vl`, `cj`), and per-source quality/language/server chips via `/configure`.
 - **Bounded Latency & Self-Healing Pools** — Strict foreground cutoffs (`SCUT` / `SDL_MS`), source-isolated proxy pools with verified vs. seeded distinction and two-failure cooldowns, and short-TTL partial response self-healing.
@@ -22,13 +22,12 @@ Stremio / Nuvio compatible **stream-only** multi-source add-on (`tt…` and `tmd
 │   ├── mls-index-lab/         # MLSBD WordPress/SaveLinks indexer, mirrors resolver & runtime lookup
 │   ├── mlbd-index/            # MovieLinkBD indexer & direct-mirror tests
 │   ├── cinejoy-source/        # CineJoy adaptive HLS source & pool manager
-│   ├── vidy-runtime/          # Vidy native server pool & stream extraction runtime
+│   ├── vidy-runtime/          # Stream runtime helpers
 │   ├── hdhub/                 # HDHub4u fixtures & unit tests
 │   ├── source-review-tests/   # Offline behavioral unit tests (DT, HD, M4U, TD, MoviesHunt)
 │   ├── card-text-tests/       # Card formatting, unification, and remote adapter tests
 │   ├── cinejoy-tests/         # CineJoy config, route, manifest, and pool tests
-│   ├── stream-tests/          # Scheduler, HindMovie budget, AniZone, MultiMovies & pool tests
-│   └── vidy-tests/            # Vidy runtime unit tests
+│   └── stream-tests/          # Scheduler, HindMovie budget, AniZone, MultiMovies & pool tests
 └── .github/workflows/         # Offline regression CI + scheduled index refresh workflows
 ```
 

@@ -1,4 +1,4 @@
-// Vidy addon — stream-only Stremio/Nuvio addon (vidy.st sources)
+// Dead Toons India addon — stream-only Stremio/Nuvio addon (deadtoons.sbs sources)
 // স্থাপত্য: token/seed ফেচে 429-হলে trained-proxy hedge-race; স্ট্রিম-বাইট ইউজার সরাসরি CDN থেকে
 // Nuvio/Node-নিরাপদ: AbortSignal নেই — সব টাইমআউট Promise.race/setTimeout-ভিত্তিক
 'use strict';
@@ -8261,7 +8261,7 @@ async function mmVidbolt(tmdbId, isSeries, s, e, ms, origin) { // v1.15.28: the 
             ]);
             const live2 = pr2.filter(x => x.pr && x.pr.alive);
             const trkLive2 = [];
-            let trkAllFail2 = false; // v1.15.96 (falcon-নীতি — ওপরে ইনডেক্স-শাখার ব্যাখ্যা দেখুন)
+            let trkAllFail2 = false; // v1.15.96: all-track-fail fallback (see index branch above)
             if (trks2.length) {
               for (const z of rs2) if (z.ok) trkLive2.push(z.t);
               trkAllFail2 = rs2.length > 0 && trkLive2.length === 0;
@@ -9128,11 +9128,9 @@ async function mmStreams(tmdbId, title, type, s, e, origin, maxh, rel) { // v1.1
         quality: q2,
         url: x.hub ? (origin ? origin + '/mmhub/' + Buffer.from(x.url).toString('base64url') + '/v.mkv' : x.url) : x.autoRef && origin ? origin + '/mm/' + mmMiniKey(x.url, x.ref || WO_REF, 0, '', '', '') + '/mini.m3u8?auto=1' : x.mini ? (origin ? origin + '/mm/' + mmMiniKey(x.url, x.ref || WO_REF, x.h, x.vbq, x.lang, x.alang) + '/mini.m3u8' + (rel ? '?r=1' : '') : x.url) : x.url, // v1.15.30+52+54: mini — রেজো-পিনড+সত্য-অডিও-লেবেল; rel=?r=1
         behaviorHints: { notWebReady: true, isBingeable: true, filename: x.hub ? (x.hname || ('multimovies-' + (x.h || 'auto') + 'p.mkv')) : x.mp4 ? 'multimovies.mp4' : 'multimovies.m3u8', proxyHeaders: { request: { Referer: x.ref || WO_REF, 'User-Agent': UA } } }, // v1.15.56 (ডক: proxyHeaders শুধু notWebReady:true-তে-কাজ-করে; false-এ-Stremio-হেডার-ফেলে-দেয় → রেফারার-গেটেড-মাস্টার-প্লেয়ারে-404)
-        // v1.15.96 — **falcon-ধাঁচায় শীর্ষ-স্তরের headers** (প্রমাণ: xre000001-ai/falcon, public/netflix.js buildCard():
-        //   `headers: { "Referer": …, "User-Agent": … }`)। Nuvio এই শীর্ষ-স্তরের `headers`-কে
-        //   প্লেব্যাক-রিকোয়েস্টে বসায় — তখন আমাদের /mmr/ রিলে-এর দরকারই থাকে না, প্লেয়ার সরাসরি
-        //   CDN থেকে টানতে পারে (আমাদের ব্যান্ডউইথ বাঁচে; পরিমাপ: ~২১০ MB প্রতি প্লে)।
-        //   `behaviorHints.proxyHeaders` একই কাজ Stremio-তে করে — দুটোই রাখা হলো (পারস্পরিক নিরাপদ)।
+        // v1.15.96 — top-level headers on stream cards. Nuvio sends these headers with the
+        // playback request, so the /mmr/ relay is not needed and the player can fetch from the CDN directly.
+        // `behaviorHints.proxyHeaders` does the same in Stremio, so both are kept.
         headers: { Referer: x.ref || WO_REF, 'User-Agent': UA },
         bingeGroup: 'mm|' + T.toLowerCase() + '::',
         _lang: x._lang || x.lang || '', // v1.15.88: mml-ভাষা-সাদৃশ্য (rtLangPass এই ক্ষেত্রটি দেখে)
@@ -12917,11 +12915,17 @@ const M4U_TD_BAD = /(?:filebee|filepress|viking|gofile|megaup|gdtot|gdxfiles|pix
 //   (খ) Google CDN `Range` মানে না ⇒ প্লেয়ার ইনিশিয়ালাইজ/সিক করতে পারে না।
 //   তাই GU-কার্ড **কখনোই সরাসরি নয়** — আমাদের `/bfz/…/v.mkv` রিলে (bfServeZip→bfServeGeneric:
 //   Range-সংশ্লেষিত ২০৬ + content-range + skip-stream)। প্রমাণ: মাপা ২০০ · 577MB · video/mkv।
-const PUB_BASE_DEF = process.env.PUBBASE || 'https://293c2a7d7dd6-phoenix.baby-beamup.club'; // ★ v1.34.523: নিজের-অ্যাপের-পাবলিক-URL (xre vidy-addon = 293c2a7d7dd6-phoenix)
+const PUB_BASE_DEF = String(process.env.PUBBASE || '').replace(/\/+$/, ''); // public URL comes from PUBBASE or the request Host; no hardcoded fallback
+function fallbackBase() {
+  if (PUB_BASE_DEF) return PUB_BASE_DEF;
+  if (SELF_PUB) return SELF_PUB;
+  const port = (typeof server !== 'undefined' && server && server.address && server.address() && server.address().port) || process.env.PORT || 7000;
+  return 'http://127.0.0.1:' + port;
+}
 const m4uHostOf = u => ((String(u || '').match(/^https?:\/\/([^/]+)/) || [])[1] || '').toLowerCase();
 const m4uIsIpLocked = u => /(?:^|\.)googleusercontent\.com$|(?:^|\.)drive\.google\.com$/i.test(m4uHostOf(u));
 function m4uRelayUrl(u, origin) {
-  const base = String(origin || '').replace(/\/+$/, '') || selfPub() || PUB_BASE_DEF; // ★ v1.34.517: লার্নড-নিজ-অরিজিন-অগ্রাধিকার
+  const base = String(origin || '').replace(/\/+$/, '') || selfPub() || fallbackBase(); // ★ v1.34.517: লার্নড-নিজ-অরিজিন-অগ্রাধিকার
   const ext = /\.mp4(?:\?|$)/i.test(String(u)) ? 'v.mp4' : 'v.mkv';
   return base + '/bfz/' + Buffer.from(String(u)).toString('base64url') + '/' + ext;
 }
@@ -12941,12 +12945,12 @@ const m4uDirectOk = u => /(?:^|\.)r2\.dev$/i.test(m4uHostOf(u)) || /(?:^|\.)r2\.
 const M4U_TD_LOC = new Map();      // mdisk/nexdrive url → {ts, links}
 const M4U_TD_USED = new Map();     // mdisk url → {ts, final}
 function m4uLazyUrl(u, origin) {
-  const base = String(origin || '').replace(/\/+$/, '') || selfPub() || PUB_BASE_DEF; // ★ v1.34.517: লার্নড-নিজ-অরিজিন-অগ্রাধিকার
+  const base = String(origin || '').replace(/\/+$/, '') || selfPub() || fallbackBase(); // ★ v1.34.517: লার্নড-নিজ-অরিজিন-অগ্রাধিকার
   const ext = /\.mp4(?:\?|$)/i.test(String(u)) ? 'v.mp4' : 'v.mkv';
   return base + '/m4d/' + Buffer.from(String(u)).toString('base64url') + '/' + ext;
 }
 function m4uSeekUrl(u, origin) {   // ★ v1.34.35: GDrive/GDirect কার্ড → /m4g/ (ক্যাশ-ভিত্তিক HLS, আসল সিক)
-  const base = String(origin || '').replace(/\/+$/, '') || selfPub() || PUB_BASE_DEF; // ★ v1.34.517: লার্নড-নিজ-অরিজিন-অগ্রাধিকার
+  const base = String(origin || '').replace(/\/+$/, '') || selfPub() || fallbackBase(); // ★ v1.34.517: লার্নড-নিজ-অরিজিন-অগ্রাধিকার
   const _b = Buffer.from(String(u)).toString('base64url');
   try { gdWarm(String(u), _b); } catch (e) { } // ★ v1.34.85: card toiri howar songe songei warm suru (list assembly-r somoytuku head-start)
   return base + '/m4g/' + _b + '/v.m3u8';
@@ -17107,7 +17111,7 @@ async function bfStreams(tmdbId, title, type, s, e, origin, maxh, imdbHint = '',
   const isTv = type === 'series';
   const SE = Math.max(1, parseInt(s, 10) || 1), EP = Math.max(1, parseInt(e, 10) || 1);
   const tS = Date.now(); const WS = 4000; const lS = () => Math.max(250, WS - (Date.now() - tS)); // ★ v1.17.26 (ইউজার: "4-5s e howar kotha"): ৯.৪s→৫.২s — BF একাই গোটা উত্তরের সময় ঠিক করত
-  const pubBase = String(origin || VSP_PUB || selfPub() || PUB_BASE_DEF).replace(/\/+$/, ''); // ★ v1.34.517/518: লার্নড-নিজ-অরিজিন → নিজের-PUB_BASE_DEF
+  const pubBase = String(origin || VSP_PUB || selfPub() || fallbackBase()).replace(/\/+$/, ''); // ★ v1.34.517/518: লার্নড-নিজ-অরিজিন → নিজের-PUB_BASE_DEF
   try {
     const T = String(title || '').trim() || (typeof tmdbId === 'number' && tmdbId > 0 ? await nameForTmdb(tmdbId, isTv ? 'series' : 'movie').catch(() => '') : '');
     if (!T || lS() < 3000) return [];
@@ -18650,7 +18654,7 @@ function manifest(cfg, origin, cfgged) {
   }
   const hasTv = tvPrefixes.length > 0;
   const m = {
-    id: cfgged ? 'community.xre.vidy.' + crypto.createHash('md5').update(JSON.stringify(cfg || {})).digest('hex').slice(0, 8) : 'community.xre.vidy.' + VERSION.replace(/\./g, ''),
+    id: cfgged ? 'community.deadtoons.india.' + crypto.createHash('md5').update(JSON.stringify(cfg || {})).digest('hex').slice(0, 8) : 'community.deadtoons.india.' + VERSION.replace(/\./g, ''),
     version: VERSION,
     name: 'Dead Toons India',
     logo: (origin || '') + '/logo.png?v=3',
@@ -18700,9 +18704,12 @@ function originOf(req) { // beamup-প্রক্সি-Host-হেডার-�
   const h = req.headers || {};
   let host = String(h['x-forwarded-host'] || '').split(',')[0].trim() || String(h.host || '');
   let proto = String(h['x-forwarded-proto'] || '').split(',')[0].trim() || (/^(127\.|localhost|\[)/.test(host) ? 'http' : 'https');
-  if (host && host.indexOf('.') > 0 && /(?:^|\.)baby-beamup\.club$/i.test(host)) SELF_PUB = proto + '://' + host; // ★ v1.34.517: নিজ-অরিজিন-লার্ন
-  if (!host || host.indexOf('.') < 0) { if (SELF_PUB) return SELF_PUB; const _pb = String(PUB_BASE_DEF || '').replace(/\/+$/, ''); if (/^https?:\/\/[^/]*[a-z]\.[a-z]/i.test(_pb)) return _pb; host = '293c2a7d7dd6-phoenix.baby-beamup.club'; proto = 'https'; } // অভ্যন্তরীণ-নাম → লার্নড/নিজের-PUB_BASE_DEF ★v1.34.523
-  return proto + '://' + host;
+  if (host && host.indexOf('.') > 0) {
+    if (/(?:^|\.)baby-beamup\.club$/i.test(host)) SELF_PUB = proto + '://' + host; // ★ v1.34.517: নিজ-অরিজিন-লার্ন
+    return proto + '://' + host;
+  }
+  if (SELF_PUB) return SELF_PUB; // অভ্যন্তরীণ-নাম → লার্নড-নিজ-অরিজিন
+  return fallbackBase();
 }
 function sendJson(res, code, obj) {
   const b = Buffer.from(JSON.stringify(obj));
@@ -20494,7 +20501,7 @@ function bgStreamFetch(su, depth, slow) {
     const port = (server.address() && server.address().port) || Number(process.env.PORT || 9000);
     const u = 'http://127.0.0.1:' + port + String(su).split('#')[0] + (String(su).indexOf('?') >= 0 ? '&' : '?') + 'fresh=1&bgfull=1' + (slow ? '&slow=1' : '');   // ★ v1.34.172: ধীর-সোর্সের লম্বা উইন্ডো   // ★ v1.34.151: পূর্ণ-হারভেস্ট
     const tm = setTimeout(() => {
-      const _xfh = String(SELF_PUB || PUB_BASE_DEF || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+      const _xfh = String(SELF_PUB || fallbackBase()).replace(/^https?:\/\//, '').replace(/\/+$/, '');
       fetch(u, { headers: Object.assign({ 'x-bg-fetch': String(depth || 1), 'user-agent': 'vidy-bg-fetch' }, _xfh ? { 'x-forwarded-host': _xfh } : {}), signal: AbortSignal.timeout(90000) }) // ★ v1.34.518: bg-লুপব্যাকও-পাবলিক-Host-দেখে ⇒ bg-mint-কার্ড-সর্বদা-নিজ-অরিজিন
         .then(() => { BG_ST.done++; }).catch(() => { }).finally(() => { BGQ.n = Math.max(0, BGQ.n - 1); });
     }, depth >= 2 ? 20000 : 1500);
@@ -22595,7 +22602,7 @@ setInterval(() => { nxBenchHealth(); }, 15000).unref();
   // (স্কেল-টু-জিরো/নিষ্ক্রিয়তা-ঘুম-বন্ধ; রাউটার-সর্বদা-গরম) + warmBases (রেজলভার/শিশুর-সকেট-DNS+TLS-হাত গরম — ঠান্ডা-১ম-ট্যাপের-মূল-কারণ)
   const SELF_URL_ENV = String(process.env.SELFPING_URL || ''); // ★ v1.34.517: env-অনুপস্থিতে-লার্নড-নিজ-অরিজিন (legacy-hardcode-শেষ-অবলম্বন)
   const SELF_SEC = Math.max(60, Number(process.env.SELFPING_SEC || 180)); // v1.15.19: ৪মিন→৩মিন
-  const selfPing = () => { const SU = SELF_URL_ENV || ((selfPub() || String(PUB_BASE_DEF || '').replace(/\/+$/, '')) + '/_health'); directGet(SU, 8000).then(() => { if (DBG) console.error('[selfping] ok ' + SU); }).catch(() => {}); try { warmBases(); } catch (e) {} }; // ★ v1.34.518: নিজের-PUB_BASE_DEF
+  const selfPing = () => { const SU = SELF_URL_ENV || ((selfPub() || fallbackBase()) + '/_health'); directGet(SU, 8000).then(() => { if (DBG) console.error('[selfping] ok ' + SU); }).catch(() => {}); try { warmBases(); } catch (e) {} }; // ★ v1.34.518: নিজের-PUB_BASE_DEF
   setInterval(selfPing, SELF_SEC * 1000).unref();
   setTimeout(selfPing, 20000).unref(); // বুটের-২০সে-পরেই-প্রথম-পিং
   setInterval(probePool, 300000).unref();
