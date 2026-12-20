@@ -18709,6 +18709,7 @@ function originOf(req) { // beamup-প্রক্সি-Host-হেডার-�
     return proto + '://' + host;
   }
   if (SELF_PUB) return SELF_PUB; // অভ্যন্তরীণ-নাম → লার্নড-নিজ-অরিজিন
+  if (host && /^[a-f0-9]{12}-[a-z0-9-]+$/i.test(host)) { SELF_PUB = proto + '://' + host + '.baby-beamup.club'; return SELF_PUB; } // beamup internal host → public app domain
   return fallbackBase();
 }
 function sendJson(res, code, obj) {
