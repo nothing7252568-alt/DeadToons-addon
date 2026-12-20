@@ -5840,8 +5840,6 @@ function dtRowsToLinks(rows, SE, EP) {
   const byQ = new Map();
   for (const r of rows) {
     if (r.h < 0) continue;
-    if (/10\s*[-_.]?\s*bit/i.test(String(r.q || ''))) continue;   // skip 10-bit encodes
-    if (DT_10BIT_TOKENS.has(String(r.id || ''))) continue;
     if (!byQ.has(r.q)) byQ.set(r.q, []);
     byQ.get(r.q).push({ name: r.h === 0 ? 'Pixeldrain' : 'HubCloud', link_server_id: r.id });
   }
@@ -5865,8 +5863,6 @@ function dtIdxByTitle(names, type, SE, EP) {   // টাইটেল ⇒ ইন�
       if (!want.length) continue;
       const byQ = new Map();
       for (const r of want) {
-        if (/10\s*[-_.]?\s*bit/i.test(String(r.q || ''))) continue;   // skip 10-bit encodes
-        if (DT_10BIT_TOKENS.has(String(r.id || '').replace(/^dti:\d+:/, ''))) continue;
         if (!byQ.has(r.q)) byQ.set(r.q, []);
         byQ.get(r.q).push({ name: /pixel/i.test(r.h) ? 'Pixeldrain' : 'HubCloud', link_server_id: r.id });
       }
@@ -5883,10 +5879,6 @@ function dtIdxAdopt(j) {
     let add = 0, dup = 0;
     for (const k of Object.keys(L)) {
       const e = L[k]; if (!e || !e.u) continue;
-      if (/10\s*[-_.]?\s*bit/i.test(String(e.q || ''))) {
-        const tm = /\/(?:u|api\/file|drive)\/([A-Za-z0-9_-]+)/.exec(String(e.u));
-        if (tm) DT_10BIT_TOKENS.add(tm[1]);
-      }
       const cur = DT_UNLOCK.get(String(k));
       if (cur && cur.url) { dup++; continue; }                       // লাইভ-আনলক করা URL-ই আগে (তাজা)
       DT_UNLOCK.set(String(k), { url: String(e.u), ts: Number(e.t || j.ts || Date.now()), idx: 1 });
@@ -6015,8 +6007,6 @@ function dtDlCands(links, n) {
   //   **একটাই** সার্ভার নেওয়া হতো (Pixeldrain আগে) ⇒ HubCloud কখনোই কার্ড পেত না। এখন প্রতি
   //   কোয়ালিটিতে **দুটোই** (HubCloud + Pixeldrain) — আলাদা ফাইল-আইডি, তাই দ্বিতীয় মিরর হিসেবেও কাজে লাগে।
   for (const l of (links || [])) {
-    if (/10\s*[-_.]?\s*bit/i.test(String(l.quality || ''))) continue;   // skip 10-bit encodes
-    if ((l.servers || []).some(s => DT_10BIT_TOKENS.has(String(s.link_server_id || '')))) continue;
     const q = mlsQ(l.quality) || 0;
     const svs = (l.servers || []).filter(s => /pixeldrain|hubcloud/i.test(s.name) && s.link_server_id);
     if (!svs.length) continue;
@@ -6253,8 +6243,7 @@ async function dtTask(nameP, infoP, type, s, e, origin) {
                 const key = DT_INDEX.linkKey(hh, id);
                 if (!DT_UNLOCK.has(key)) DT_UNLOCK.set(key, { url, ts: Date.now(), idx: 1 });
               }
-              const want2 = want.filter(r => !DT_10BIT_TOKENS.has(String(r[4] || '')));
-              const links = dtRowsToLinks(want2.map(r => ({ h: Number(r[2]), q: Number(r[3]) > 0 ? Number(r[3]) + 'p' : '', id: DT_INDEX.linkKey(Number(r[2]), String(r[4])) })), SE, EP);
+              const links = dtRowsToLinks(want.map(r => ({ h: Number(r[2]), q: Number(r[3]) > 0 ? Number(r[3]) + 'p' : '', id: DT_INDEX.linkKey(Number(r[2]), String(r[4])) })), SE, EP);
               if (links.length) { _shT = { slug: slugTry, links, n: want.length }; }
             }
           }
@@ -20527,13 +20516,6 @@ const CG_SRC = new Map();      // src -> { ok, fail, down }
 const RT_WARMED = new Map();
 
 function sendStreams(res, skey, plog, ms, cards, ua, cfg) {
-  // Remove 10-bit quality streams only; keep every other stream.
-  try {
-    if (Array.isArray(cards)) {
-      const is10 = c => !!c && /10\s*[-_.]?\s*bit/i.test([c.name, c.title, c.description, c.quality, c._hq, c._quality, c._qtext, c.url, c._direct, c.bingeGroup, c._fname, c.behaviorHints && c.behaviorHints.filename].filter(Boolean).join(' '));
-      for (let i = cards.length - 1; i >= 0; i--) if (is10(cards[i])) cards.splice(i, 1);
-    }
-  } catch (e) { }
   try { if (!(cfg && (cfg.__bg || cfg.__slow))) { LR.el = ms; LR.total = Array.isArray(cards) ? cards.length : 0; LR.path = String(skey || '').slice(0, 60); LR.pend = !!(cards && cards.$pend); } } catch (e) { }   // ★ v1.34.139 + v1.34.443 (bg/slow নিজের সময় fg-র রেকর্ডে নয়)
   const partial = !!(cards && cards.$partial);
   // ★★ v1.21.2 (ইউজার: "Tumi vidy beamup relay diso keno, eijonnoi eto somossa — age direct e thik cholto; direct koro,
